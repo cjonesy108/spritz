@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spritz — Speed Reader</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@mozilla/readability@0.5.0/Readability.min.js"></script>
+  <style>
+    /* ── Tokens ─────────────────────────────────────── */
+    :root {
+      --bg:          #0e0e0e;
+      --surface:     #161616;
+      --border:      #272727;
+      --text:        #e0e0e0;
+      --text-dim:    #4a4a4a;
+      --accent:      #e63946;
+      --accent-fade: rgba(230, 57, 70, 0.22);
+      --btn-bg:      #1c1c1c;
+      --btn-border:  #2e2e2e;
+      --btn-hover:   #242424;
+      --track:       #202020;
+    }
+
+    html.light {
+      --bg:          #f2f2ee;
+      --surface:     #ffffff;
+      --border:      #dcdcd6;
+      --text:        #1a1a1a;
+      --text-dim:    #b0b0a8;
+      --accent:      #e63946;
+      --accent-fade: rgba(230, 57, 70, 0.18);
+      --btn-bg:      #eaeae6;
+      --btn-border:  #d8d8d2;
+      --btn-hover:   #dcdcd6;
+      --track:       #d8d8d2;
+    }
+
+    /* ── Reset ───────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      transition: background 0.25s, color 0.25s;
+      overflow-x: hidden;
+    }
+
+    /* ── Theme toggle ────────────────────────────────── */
+    #theme-toggle {
+      position: fixed;
+      top: 16px;
+      right: 18px;
+      z-index: 999;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid var(--btn-border);
+      background: var(--btn-bg);
+      color: var(--text-dim);
+      cursor: pointer;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    #theme-toggle:hover {
+      background: var(--btn-hover);
+      color: var(--text);
+    }
+
+    /* ── Views ───────────────────────────────────────── */
+    .view {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+
+    .view.hidden { display: none !important; }
+
+    /* ── Landing ─────────────────────────────────────── */
+    #landing {
+      justify-content: center;
+      gap: 26px;
+      padding: 60px 24px 80px;
+    }
+
+    .brand {
+      text-align: center;
+    }
+
+    .brand h1 {
+      font-size: 1.625rem;
+      font-weight: 600;
+      letter-spacing: -0.04em;
+    }
+
+    .brand p {
+      margin-top: 5px;
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      font-weight: 300;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    /* ── URL fetch row ───────────────────────────────── */
+    .url-row {
+      width: 100%;
+      max-width: 580px;
+      display: flex;
+      gap: 8px;
+    }
+
+    #url-input {
+      flex: 1;
+      height: 36px;
+      padding: 0 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.8rem;
+      outline: none;
+      transition: border-color 0.2s;
+      min-width: 0;
+    }
+
+    #url-input:focus {
+      border-color: rgba(230, 57, 70, 0.6);
+    }
+
+    #url-input::placeholder {
+      color: var(--text-dim);
+    }
+
+    #fetch-btn {
+      height: 36px;
+      padding: 0 16px;
+      background: var(--btn-bg);
+      border: 1px solid var(--btn-border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.775rem;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, opacity 0.15s;
+      flex-shrink: 0;
+    }
+
+    #fetch-btn:hover:not(:disabled) { background: var(--btn-hover); }
+    #fetch-btn:disabled { opacity: 0.45; cursor: default; }
+
+    .fetch-status {
+      width: 100%;
+      max-width: 580px;
+      min-height: 18px;
+      font-size: 0.725rem;
+      text-align: center;
+      letter-spacing: 0.03em;
+    }
+
+    .fetch-status.error   { color: var(--accent); }
+    .fetch-status.loading { color: var(--text-dim); }
+    .fetch-status.success { color: #4caf78; }
+
+    .divider {
+      width: 100%;
+      max-width: 580px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .divider::before,
+    .divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .divider span {
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    #input-text {
+      width: 100%;
+      max-width: 580px;
+      height: 210px;
+      padding: 14px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.875rem;
+      line-height: 1.65;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    #input-text:focus {
+      border-color: rgba(230, 57, 70, 0.6);
+    }
+
+    #input-text::placeholder {
+      color: var(--text-dim);
+    }
+
+    .landing-settings {
+      width: 100%;
+      max-width: 580px;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .setting-label {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      min-width: 130px;
+      flex-shrink: 0;
+    }
+
+    .setting-label strong {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    #start-btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 11px 38px;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      letter-spacing: 0.02em;
+      transition: opacity 0.15s;
+    }
+
+    #start-btn:hover { opacity: 0.85; }
+
+    /* ── Reader ──────────────────────────────────────── */
+    #reader {
+      justify-content: space-between;
+      padding-bottom: 36px;
+    }
+
+    /* ── Word display area ───────────────────────────── */
+    #word-display {
+      flex: 1;
+      width: 100%;
+      max-width: 760px;
+      padding: 32px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .display-box {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 44px 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 128px;
+      overflow: visible;
+    }
+
+    /* ── Word row (three spans) ──────────────────────── */
+    .word-row {
+      display: flex;
+      align-items: baseline;
+      font-family: 'IBM Plex Mono', 'Courier New', monospace;
+      line-height: 1;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    /*
+      Left portion is always exactly 5ch wide, right-aligned.
+      This pins the ORP letter to the same x-position for every word.
+    */
+    #left-part {
+      display: inline-block;
+      width: 5ch;
+      text-align: right;
+      color: var(--text);
+    }
+
+    /* ORP column: holds the red letter + the guide lines */
+    .orp-col {
+      position: relative;
+      display: inline-block;
+    }
+
+    /* Vertical guide lines flanking the ORP letter */
+    .orp-col::before,
+    .orp-col::after {
+      content: '';
+      position: absolute;
+      width: 1px;
+      top: -32px;
+      bottom: -32px;
+      background: var(--accent-fade);
+      pointer-events: none;
+    }
+
+    .orp-col::before { left:  -2px; }
+    .orp-col::after  { right: -2px; }
+
+    #orp-letter {
+      display: inline-block;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    #right-part {
+      display: inline-block;
+      color: var(--text);
+    }
+
+    /* ── Reader bottom ───────────────────────────────── */
+    .reader-bottom {
+      width: 100%;
+      max-width: 600px;
+      padding: 0 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 2px;
+      background: var(--track);
+      border-radius: 1px;
+      overflow: hidden;
+    }
+
+    #progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.07s linear;
+    }
+
+    #word-counter {
+      font-size: 0.685rem;
+      color: var(--text-dim);
+      text-align: center;
+      letter-spacing: 0.1em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Controls ────────────────────────────────────── */
+    #controls {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .ctrl-btn {
+      background: var(--btn-bg);
+      border: 1px solid var(--btn-border);
+      color: var(--text);
+      border-radius: 6px;
+      height: 32px;
+      padding: 0 13px;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.75rem;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s;
+      letter-spacing: 0.01em;
+    }
+
+    .ctrl-btn:hover { background: var(--btn-hover); }
+
+    #play-pause-btn {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      padding: 0 20px;
+      font-size: 0.8rem;
+    }
+
+    #play-pause-btn:hover { opacity: 0.85; background: var(--accent); }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .slider-label {
+      font-size: 0.7rem;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    .slider-label strong {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .slider-row input[type=range] { width: 88px; }
+
+    .hint {
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      text-align: center;
+      letter-spacing: 0.08em;
+    }
+
+    /* ── Range inputs ────────────────────────────────── */
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 2px;
+      border-radius: 1px;
+      background: var(--track);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+    }
+
+    input[type=range]::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: none;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+<button id="theme-toggle" title="Toggle theme">◐</button>
+
+<!-- ── Landing ──────────────────────────────────────── -->
+<div id="landing" class="view">
+  <div class="brand">
+    <h1>Spritz</h1>
+    <p>optimal recognition point</p>
+  </div>
+
+  <div class="url-row">
+    <input type="url" id="url-input"
+      placeholder="Paste a URL to extract article text…"
+      autocomplete="off" spellcheck="false">
+    <button id="fetch-btn">Fetch</button>
+  </div>
+  <div class="fetch-status" id="fetch-status"></div>
+
+  <div class="divider"><span>or paste text directly</span></div>
+
+  <textarea
+    id="input-text"
+    placeholder="Paste any text here to start reading…"
+    spellcheck="false"
+  ></textarea>
+
+  <div class="landing-settings">
+    <div class="setting-row">
+      <span class="setting-label">
+        Speed — <strong id="wpm-val-landing">300</strong> wpm
+      </span>
+      <input type="range" id="wpm-slider-landing"
+        min="100" max="1000" value="300" step="10"
+        style="flex:1">
+    </div>
+  </div>
+
+  <button id="start-btn">Start Reading</button>
+</div>
+
+<!-- ── Reader ────────────────────────────────────────── -->
+<div id="reader" class="view hidden">
+
+  <div id="word-display">
+    <div class="display-box">
+      <div class="word-row" id="word-row">
+        <span id="left-part"></span>
+        <span class="orp-col">
+          <span id="orp-letter">·</span>
+        </span>
+        <span id="right-part"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="reader-bottom">
+
+    <div class="progress-track">
+      <div id="progress-fill"></div>
+    </div>
+
+    <div id="word-counter">— / —</div>
+
+    <div id="controls">
+      <button class="ctrl-btn" id="back-btn">← Back</button>
+      <button class="ctrl-btn" id="rewind-btn">⟵ 10</button>
+      <button class="ctrl-btn" id="play-pause-btn">▶&thinsp;Play</button>
+
+      <div class="slider-row">
+        <span class="slider-label">
+          Speed — <strong id="wpm-val">300</strong> wpm
+        </span>
+        <input type="range" id="wpm-slider"
+          min="100" max="1000" value="300" step="10">
+      </div>
+
+      <div class="slider-row">
+        <span class="slider-label">
+          Size — <strong id="size-val">3.0</strong>
+        </span>
+        <input type="range" id="size-slider"
+          min="1.5" max="5" value="3" step="0.25">
+      </div>
+    </div>
+
+    <div class="hint">space · play/pause &nbsp;&nbsp; ← · rewind 10</div>
+
+  </div>
+</div>
+
+<script>
+// ──────────────────────────────────────────────────────
+// State
+// ──────────────────────────────────────────────────────
+let words   = [];
+let idx     = 0;       // index of NEXT word to display
+let playing = false;
+let wpm     = 300;
+let timer   = null;
+
+// ──────────────────────────────────────────────────────
+// ORP index (0-based, per spec)
+// ──────────────────────────────────────────────────────
+function orpIndex(word) {
+  // Strip leading/trailing punctuation & symbols for length calc
+  const core = word.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, '') || word;
+  const n = core.length;
+  if (n <= 1)  return 0;
+  if (n <= 3)  return 1;
+  if (n <= 5)  return 2;
+  if (n <= 9)  return 3;
+  if (n <= 13) return 4;
+  return 5;
+}
+
+// ──────────────────────────────────────────────────────
+// Pause multiplier
+// ──────────────────────────────────────────────────────
+function multiplier(word) {
+  let m = 1.0;
+  if (/,$/.test(word))       m *= 1.5;
+  if (/[.?!:]$/.test(word))  m *= 2.0;
+  if (word.length >= 10)     m *= 1.3;
+  return m;
+}
+
+// ──────────────────────────────────────────────────────
+// DOM refs
+// ──────────────────────────────────────────────────────
+const elLeft    = document.getElementById('left-part');
+const elOrp     = document.getElementById('orp-letter');
+const elRight   = document.getElementById('right-part');
+const elFill    = document.getElementById('progress-fill');
+const elCounter = document.getElementById('word-counter');
+const elPlayBtn = document.getElementById('play-pause-btn');
+const elWordRow = document.getElementById('word-row');
+
+// ──────────────────────────────────────────────────────
+// Display a word at index i
+// ──────────────────────────────────────────────────────
+function showWord(i) {
+  if (i < 0 || i >= words.length) return;
+  const w   = words[i];
+  const orp = Math.min(orpIndex(w), w.length - 1);
+
+  elLeft.textContent  = w.slice(0, orp);
+  elOrp.textContent   = w[orp];
+  elRight.textContent = w.slice(orp + 1);
+
+  const pct = words.length > 1 ? (i / (words.length - 1)) * 100 : 100;
+  elFill.style.width  = pct.toFixed(2) + '%';
+  elCounter.textContent = `${i + 1}  /  ${words.length}`;
+}
+
+// ──────────────────────────────────────────────────────
+// Playback engine
+// ──────────────────────────────────────────────────────
+function tick() {
+  if (!playing) return;
+  if (idx >= words.length) {
+    playing = false;
+    syncPlayBtn();
+    return;
+  }
+
+  showWord(idx);
+  const delay = (60000 / wpm) * multiplier(words[idx]);
+  idx++;
+  timer = setTimeout(tick, delay);
+}
+
+function play() {
+  if (playing) return;
+  if (idx >= words.length) idx = 0;
+  playing = true;
+  syncPlayBtn();
+  tick();
+}
+
+function pause() {
+  if (!playing) return;
+  playing = false;
+  clearTimeout(timer);
+  syncPlayBtn();
+}
+
+function togglePlay() { playing ? pause() : play(); }
+
+function rewind() {
+  clearTimeout(timer);
+  // idx points to the NEXT word to show; step back 10 from last-shown word
+  idx = Math.max(0, idx - 11);
+  showWord(idx);
+  if (playing) tick();
+}
+
+function syncPlayBtn() {
+  elPlayBtn.innerHTML = playing ? '⏸&thinsp;Pause' : '▶&thinsp;Play';
+}
+
+// ──────────────────────────────────────────────────────
+// Navigation
+// ──────────────────────────────────────────────────────
+function startReading() {
+  const text = document.getElementById('input-text').value.trim();
+  if (!text) {
+    document.getElementById('input-text').focus();
+    return;
+  }
+
+  words = text.split(/\s+/).filter(Boolean);
+  idx   = 0;
+  playing = false;
+
+  // Inherit WPM from landing slider
+  wpm = parseInt(document.getElementById('wpm-slider-landing').value, 10);
+  document.getElementById('wpm-slider').value = wpm;
+  document.getElementById('wpm-val').textContent = wpm;
+
+  document.getElementById('landing').classList.add('hidden');
+  document.getElementById('reader').classList.remove('hidden');
+
+  syncPlayBtn();
+  showWord(0);
+}
+
+function goBack() {
+  pause();
+  words = [];
+  idx = 0;
+
+  // Reset display
+  elLeft.textContent  = '';
+  elOrp.textContent   = '·';
+  elRight.textContent = '';
+  elFill.style.width  = '0%';
+  elCounter.textContent = '— / —';
+
+  document.getElementById('reader').classList.add('hidden');
+  document.getElementById('landing').classList.remove('hidden');
+}
+
+// ──────────────────────────────────────────────────────
+// Events
+// ──────────────────────────────────────────────────────
+
+// Landing
+document.getElementById('start-btn').addEventListener('click', startReading);
+
+document.getElementById('wpm-slider-landing').addEventListener('input', function () {
+  wpm = parseInt(this.value, 10);
+  document.getElementById('wpm-val-landing').textContent = wpm;
+});
+
+// Also trigger on Enter in textarea
+document.getElementById('input-text').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    startReading();
+  }
+});
+
+// Reader
+document.getElementById('play-pause-btn').addEventListener('click', togglePlay);
+document.getElementById('rewind-btn').addEventListener('click', rewind);
+document.getElementById('back-btn').addEventListener('click', goBack);
+
+document.getElementById('wpm-slider').addEventListener('input', function () {
+  wpm = parseInt(this.value, 10);
+  document.getElementById('wpm-val').textContent = wpm;
+});
+
+document.getElementById('size-slider').addEventListener('input', function () {
+  const sz = parseFloat(this.value);
+  document.getElementById('size-val').textContent = sz.toFixed(1);
+  elWordRow.style.fontSize = sz + 'rem';
+});
+
+// Keyboard shortcuts (reader only)
+document.addEventListener('keydown', function (e) {
+  if (document.getElementById('reader').classList.contains('hidden')) return;
+
+  if (e.code === 'Space') {
+    e.preventDefault();
+    togglePlay();
+  } else if (e.code === 'ArrowLeft') {
+    e.preventDefault();
+    rewind();
+  }
+});
+
+// Theme
+document.getElementById('theme-toggle').addEventListener('click', function () {
+  const light = document.documentElement.classList.toggle('light');
+  this.textContent = light ? '●' : '◐';
+});
+
+// ──────────────────────────────────────────────────────
+// Article fetch (allorigins proxy + Mozilla Readability)
+// ──────────────────────────────────────────────────────
+const elFetchBtn    = document.getElementById('fetch-btn');
+const elUrlInput    = document.getElementById('url-input');
+const elFetchStatus = document.getElementById('fetch-status');
+
+function setFetchStatus(msg, type) {
+  elFetchStatus.textContent = msg;
+  elFetchStatus.className   = 'fetch-status' + (type ? ' ' + type : '');
+}
+
+// Each proxy fn resolves to raw HTML or throws
+const PROXY_FNS = [
+  async (href) => {
+    const r = await fetchWithTimeout(`https://api.allorigins.win/get?url=${encodeURIComponent(href)}`);
+    if (!r.ok) throw new Error(`allorigins ${r.status}`);
+    const d = await r.json();
+    if (!d.contents) throw new Error('allorigins: empty');
+    return d.contents;
+  },
+  async (href) => {
+    const r = await fetchWithTimeout(`https://corsproxy.io/?url=${encodeURIComponent(href)}`);
+    if (!r.ok) throw new Error(`corsproxy ${r.status}`);
+    return r.text();
+  },
+  async (href) => {
+    const r = await fetchWithTimeout(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(href)}`);
+    if (!r.ok) throw new Error(`codetabs ${r.status}`);
+    return r.text();
+  },
+];
+
+function fetchWithTimeout(url, ms = 10000) {
+  const ctrl = new AbortController();
+  const tid  = setTimeout(() => ctrl.abort(), ms);
+  return fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(tid));
+}
+
+async function fetchArticle() {
+  const raw = elUrlInput.value.trim();
+  if (!raw) return;
+
+  let url;
+  try {
+    url = new URL(raw.startsWith('http') ? raw : 'https://' + raw);
+  } catch {
+    setFetchStatus('Not a valid URL.', 'error');
+    return;
+  }
+
+  elFetchBtn.disabled    = true;
+  elFetchBtn.textContent = 'Fetching…';
+  setFetchStatus('Fetching article…', 'loading');
+
+  let html   = null;
+  let lastErr = 'All proxies failed.';
+
+  for (let i = 0; i < PROXY_FNS.length; i++) {
+    try {
+      setFetchStatus(`Trying proxy ${i + 1} of ${PROXY_FNS.length}…`, 'loading');
+      html = await PROXY_FNS[i](url.href);
+      break;
+    } catch (e) {
+      lastErr = e.message;
+    }
+  }
+
+  try {
+    if (!html) throw new Error(lastErr);
+
+    if (typeof Readability === 'undefined') throw new Error('Readability.js did not load');
+
+    const parser  = new DOMParser();
+    const doc     = parser.parseFromString(html, 'text/html');
+    const base    = doc.createElement('base');
+    base.href     = url.href;
+    doc.head.prepend(base);
+
+    const article = new Readability(doc).parse();
+    if (!article || !article.textContent?.trim()) {
+      throw new Error('Could not extract readable text — the page may require a login or be JS-rendered');
+    }
+
+    const clean = article.textContent
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    document.getElementById('input-text').value = clean;
+    elUrlInput.value = '';
+
+    const wordCount = clean.split(/\s+/).filter(Boolean).length;
+    const mins      = Math.round(wordCount / 300);
+    setFetchStatus(
+      `"${article.title || 'Article'}" — ${wordCount.toLocaleString()} words (~${mins} min at 300 wpm)`,
+      'success'
+    );
+
+  } catch (err) {
+    setFetchStatus(err.message || 'Fetch failed.', 'error');
+  } finally {
+    elFetchBtn.disabled    = false;
+    elFetchBtn.textContent = 'Fetch';
+  }
+}
+
+elFetchBtn.addEventListener('click', fetchArticle);
+
+elUrlInput.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') { e.preventDefault(); fetchArticle(); }
+});
+
+// ──────────────────────────────────────────────────────
+// Init
+// ──────────────────────────────────────────────────────
+elWordRow.style.fontSize = '3rem';
+</script>
+</body>
+</html>
